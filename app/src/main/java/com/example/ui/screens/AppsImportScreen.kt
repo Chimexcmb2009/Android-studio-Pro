@@ -1,9 +1,5 @@
 package com.example.ui.screens
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.drawable.Drawable
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,7 +46,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,6 +66,7 @@ fun AppsImportScreen(
     onRefreshApps: () -> Unit,
     onLookupPackage: (String) -> InstalledAppInfo?,
     onDecompileApp: (InstalledAppInfo) -> Unit,
+    onExportAppApk: (InstalledAppInfo) -> Unit,
     onPickSingleApk: () -> Unit,
     onPickSplitApks: () -> Unit,
     modifier: Modifier = Modifier
@@ -175,7 +171,11 @@ fun AppsImportScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(filteredApps, key = { it.packageName }) { app ->
-                        AppRowCard(app = app, onClick = { selectedApp = app })
+                        AppRowCard(
+                            app = app,
+                            onClick = { selectedApp = app },
+                            onExportApk = { onExportAppApk(app) }
+                        )
                     }
                     item {
                         Spacer(Modifier.height(8.dp))
@@ -305,7 +305,7 @@ fun AppsImportScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    AppDrawableIcon(app.icon, sizeDp = 52)
+                    CachedAppIcon(app.packageName, app.icon, sizeDp = 52)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(app.appName, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(app.packageName, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -327,17 +327,29 @@ fun AppsImportScreen(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Button(
-                    onClick = {
-                        selectedApp = null
-                        onDecompileApp(app)
-                    },
-                    enabled = !isBusy,
-                    modifier = Modifier.fillMaxWidth().testTag("sheet_decompile_button")
-                ) {
-                    Icon(Icons.Rounded.RocketLaunch, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Decompile to Project Workspace")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            selectedApp = null
+                            onExportAppApk(app)
+                        },
+                        enabled = !isBusy,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Export APK")
+                    }
+                    Button(
+                        onClick = {
+                            selectedApp = null
+                            onDecompileApp(app)
+                        },
+                        enabled = !isBusy,
+                        modifier = Modifier.weight(1f).testTag("sheet_decompile_button")
+                    ) {
+                        Icon(Icons.Rounded.RocketLaunch, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Decompile")
+                    }
                 }
             }
         }
@@ -345,7 +357,11 @@ fun AppsImportScreen(
 }
 
 @Composable
-private fun AppRowCard(app: InstalledAppInfo, onClick: () -> Unit) {
+private fun AppRowCard(
+    app: InstalledAppInfo,
+    onClick: () -> Unit,
+    onExportApk: (() -> Unit)? = null
+) {
     val ide = LocalIdeColors.current
     IdeCard(onClick = onClick, modifier = Modifier.testTag("app_card_${app.packageName}")) {
         Row(
@@ -355,7 +371,7 @@ private fun AppRowCard(app: InstalledAppInfo, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            AppDrawableIcon(app.icon, sizeDp = 44)
+            CachedAppIcon(app.packageName, app.icon, sizeDp = 44)
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = app.appName,
@@ -380,42 +396,15 @@ private fun AppRowCard(app: InstalledAppInfo, onClick: () -> Unit) {
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun AppDrawableIcon(drawable: Drawable?, sizeDp: Int) {
-    val bitmap = remember(drawable) {
-        drawable?.let { d ->
-            runCatching {
-                val w = d.intrinsicWidth.coerceIn(48, 128)
-                val h = d.intrinsicHeight.coerceIn(48, 128)
-                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bmp)
-                d.setBounds(0, 0, canvas.width, canvas.height)
-                d.draw(canvas)
-                bmp.asImageBitmap()
-            }.getOrNull()
-        }
-    }
-    if (bitmap != null) {
-        Image(
-            bitmap = bitmap,
-            contentDescription = "App icon",
-            modifier = Modifier
-                .size(sizeDp.dp)
-                .clip(RoundedCornerShape(12.dp))
-        )
-    } else {
-        Box(
-            modifier = Modifier
-                .size(sizeDp.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(Icons.Outlined.Android, null, tint = MaterialTheme.colorScheme.primary)
+            if (onExportApk != null) {
+                IconButton(onClick = onExportApk) {
+                    Icon(
+                        imageVector = androidx.compose.material.icons.Icons.Outlined.UploadFile,
+                        contentDescription = "Export APK to folder",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
         }
     }
 }

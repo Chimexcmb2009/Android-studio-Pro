@@ -18,12 +18,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -67,6 +69,8 @@ fun ToolsScreen(
     subScreen: ToolsSubScreen,
     logs: List<LogEntry>,
     settings: AppSettings,
+    activeProjectName: String? = null,
+    onExportProjectZip: (() -> Unit)? = null,
     onSelectSubScreen: (ToolsSubScreen) -> Unit,
     onClearLogs: () -> Unit,
     onSaveLogsToFile: (File) -> Unit,
@@ -91,6 +95,8 @@ fun ToolsScreen(
         )
         ToolsSubScreen.SETTINGS -> SettingsPane(
             settings = settings,
+            activeProjectName = activeProjectName,
+            onExportProjectZip = onExportProjectZip,
             onUpdateSettings = onUpdateSettings,
             onBack = { onSelectSubScreen(ToolsSubScreen.HUB) },
             modifier = modifier
@@ -271,6 +277,8 @@ private fun TerminalPane(
 @Composable
 private fun SettingsPane(
     settings: AppSettings,
+    activeProjectName: String?,
+    onExportProjectZip: (() -> Unit)?,
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -335,6 +343,29 @@ private fun SettingsPane(
                             }
                         }
                         SettingSwitchRow("Build Completion Alerts", settings.buildNotifications) { c -> onUpdateSettings { it.copy(buildNotifications = c) } }
+                    }
+                }
+            }
+            if (onExportProjectZip != null) {
+                item {
+                    IdeCard {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SectionHeader("Project Export")
+                            Text(
+                                text = activeProjectName?.let { "Package '$it' as a portable ZIP archive." }
+                                    ?: "Open or select a project to export its files to a ZIP archive.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Button(
+                                onClick = onExportProjectZip,
+                                modifier = Modifier.fillMaxWidth().testTag("settings_export_zip_button")
+                            ) {
+                                Icon(Icons.Outlined.Archive, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Export Project ZIP")
+                            }
+                        }
                     }
                 }
             }

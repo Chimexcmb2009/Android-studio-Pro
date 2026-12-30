@@ -26,13 +26,16 @@ import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.outlined.Android
+import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.Policy
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.Tune
@@ -79,6 +82,10 @@ import com.example.models.AppTab
 import com.example.models.ThemeMode
 import com.example.models.ToolsSubScreen
 import com.example.ui.components.ActiveOperationStrip
+import com.example.ui.components.ApkExportResultDialog
+import com.example.ui.components.ZipExportOptionsDialog
+import com.example.ui.components.ZipExportResultDialog
+import com.example.ui.screens.ActivityExplorerScreen
 import com.example.ui.screens.AppsImportScreen
 import com.example.ui.screens.BuildScreen
 import com.example.ui.screens.DashboardScreen
@@ -94,13 +101,17 @@ private data class NavItemSpec(
     val unselectedIcon: ImageVector
 )
 
-private val NAV_ITEMS = listOf(
+private val RAIL_AND_DRAWER_ITEMS = listOf(
     NavItemSpec(AppTab.DASHBOARD, Icons.Filled.Home, Icons.Outlined.Home),
+    NavItemSpec(AppTab.ACTIVITIES, Icons.Filled.Policy, Icons.Outlined.Policy),
     NavItemSpec(AppTab.APPS, Icons.Filled.Android, Icons.Outlined.Android),
     NavItemSpec(AppTab.EDITOR, Icons.Filled.Code, Icons.Outlined.Code),
     NavItemSpec(AppTab.BUILD, Icons.Filled.Build, Icons.Outlined.Build),
     NavItemSpec(AppTab.TOOLS, Icons.Filled.Tune, Icons.Outlined.Tune)
 )
+
+// M3 NavigationBar recommends up to 5 items; Tools is accessible from TopAppBar & Drawer.
+private val BOTTOM_NAV_ITEMS = RAIL_AND_DRAWER_ITEMS.filterNot { it.tab == AppTab.TOOLS }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -114,6 +125,7 @@ fun ApkStudioApp(viewModel: ApkStudioViewModel) {
     val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
     val toolsSub by viewModel.toolsSubScreen.collectAsStateWithLifecycle()
     val editorMode by viewModel.editorSubMode.collectAsStateWithLifecycle()
+    val activitiesInitialTab by viewModel.activitiesInitialTab.collectAsStateWithLifecycle()
     val projects by viewModel.projects.collectAsStateWithLifecycle()
     val activeProject by viewModel.activeProject.collectAsStateWithLifecycle()
     val buildHistory by viewModel.buildHistory.collectAsStateWithLifecycle()
@@ -132,8 +144,22 @@ fun ApkStudioApp(viewModel: ApkStudioViewModel) {
     val debugKeyInfo by viewModel.debugKeyInfo.collectAsStateWithLifecycle()
     val logs by viewModel.logs.collectAsStateWithLifecycle()
     val snackbarMsg by viewModel.snackbarMessage.collectAsStateWithLifecycle()
-    val pendingExportProject by viewModel.pendingExportProject.collectAsStateWithLifecycle()
+
+    // ZIP Export & APK Export states
+    val zipExportDialogProject by viewModel.zipExportDialogProject.collectAsStateWithLifecycle()
+    val pendingZipRequest by viewModel.pendingZipRequest.collectAsStateWithLifecycle()
+    val lastZipExportResult by viewModel.lastZipExportResult.collectAsStateWithLifecycle()
     val pendingExportBuild by viewModel.pendingExportBuild.collectAsStateWithLifecycle()
+    val pendingApkExportApp by viewModel.pendingApkExportApp.collectAsStateWithLifecycle()
+    val lastApkExportResult by viewModel.lastApkExportResult.collectAsStateWithLifecycle()
+
+    // Activity Explorer states
+    val selectedAppForActivities by viewModel.selectedAppForActivities.collectAsStateWithLifecycle()
+    val scannedActivities by viewModel.scannedActivities.collectAsStateWithLifecycle()
+    val loadingActivities by viewModel.loadingActivities.collectAsStateWithLifecycle()
+    val favoriteActivities by viewModel.favoriteActivities.collectAsStateWithLifecycle()
+    val recentScans by viewModel.recentScans.collectAsStateWithLifecycle()
+    val uninstalledReport by viewModel.uninstalledReport.collectAsStateWithLifecycle()
 
     val darkTheme = when (settings.themeMode) {
         ThemeMode.DARK -> true
@@ -146,6 +172,13 @@ fun ApkStudioApp(viewModel: ApkStudioViewModel) {
         if (uri != null) {
             val name = queryDisplayName(context.contentResolver, uri)?.substringBeforeLast('.') ?: "ImportedAPK"
             viewModel.decompileApkUris(uri, emptyList(), name)
+        }
+    }
+
+    val pickUninstalledApk = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            val name = queryDisplayName(context.contentResolver, uri)?.substringBeforeLast('.') ?: "UninstalledAPK"
+            viewModel.inspectUninstalledApkUri(uri, name)
         }
     }
 
@@ -162,8 +195,12 @@ fun ApkStudioApp(viewModel: ApkStudioViewModel) {
         if (uri != null) viewModel.importProjectZip(uri)
     }
 
-    val exportProjectZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? ->
-        if (uri != null) viewModel.exportProjectZipToUri(uri)
+    val exportZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? ->
+        if (uri != null) viewModel.executeZipExportToUri(uri)
+    }
+
+    val exportAppFolderLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri: Uri? ->
+        if (treeUri != null) viewModel.exportAppApkToFolder(treeUri)
     }
 
     val exportBuildApkLauncher = rememberLauncherForActivityResult(
@@ -179,8 +216,26 @@ fun ApkStudioApp(viewModel: ApkStudioViewModel) {
         }
     }
 
-    LaunchedEffect(pendingExportProject) {
-        pendingExportProject?.let { exportProjectZipLauncher.launch("${it.slug}.zip") }
+    LaunchedEffect(pendingZipRequest) {
+        pendingZipRequest?.let { (project, mode, _) ->
+            val safeName = project.name.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            val suffix = when (mode.name) {
+                "COMPLETE_NO_BUILD" -> "Project"
+                "COMPLETE_WITH_ORIGINAL_APK" -> "Full"
+                "JAVA_ONLY" -> "Java"
+                "SMALI_ONLY" -> "Smali"
+                "RESOURCES_ONLY" -> "Resources"
+                "MANIFEST_AND_CONFIG" -> "Config"
+                "ORIGINAL_APK_ONLY" -> "OriginalAPK"
+                else -> "Selected"
+            }
+            exportZipLauncher.launch("${safeName}_${suffix}.zip")
+        }
+    }
+    LaunchedEffect(pendingApkExportApp) {
+        if (pendingApkExportApp != null) {
+            exportAppFolderLauncher.launch(null)
+        }
     }
     LaunchedEffect(pendingExportBuild) {
         pendingExportBuild?.let { exportBuildApkLauncher.launch("${it.projectName.replace(" ", "_")}_${it.variant}.apk") }
@@ -227,7 +282,7 @@ fun ApkStudioApp(viewModel: ApkStudioViewModel) {
                     }
                     HorizontalDivider()
                     Spacer(Modifier.height(8.dp))
-                    NAV_ITEMS.forEach { item ->
+                    RAIL_AND_DRAWER_ITEMS.forEach { item ->
                         NavigationDrawerItem(
                             label = { Text(item.tab.label) },
                             selected = currentTab == item.tab,
@@ -247,6 +302,26 @@ fun ApkStudioApp(viewModel: ApkStudioViewModel) {
                         onClick = {
                             scope.launch { drawerState.close() }
                             pickSingleApk.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream", "*/*"))
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+                    NavigationDrawerItem(
+                        label = { Text("Import Project ZIP") },
+                        selected = false,
+                        icon = { Icon(Icons.Outlined.UploadFile, null) },
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            pickProjectZip.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp)
+                    )
+                    NavigationDrawerItem(
+                        label = { Text("Export Project ZIP") },
+                        selected = false,
+                        icon = { Icon(Icons.Outlined.Archive, null) },
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            viewModel.openZipExportDialog(activeProject ?: projects.firstOrNull())
                         },
                         modifier = Modifier.padding(horizontal = 12.dp)
                     )
@@ -296,6 +371,7 @@ fun ApkStudioApp(viewModel: ApkStudioViewModel) {
                                     Text(
                                         text = when (currentTab) {
                                             AppTab.DASHBOARD -> stringResource(R.string.app_name)
+                                            AppTab.ACTIVITIES -> "Activity Explorer"
                                             AppTab.APPS -> "Apps & Import"
                                             AppTab.EDITOR -> activeProject?.name ?: "Project Editor"
                                             AppTab.BUILD -> "Build & Sign"
@@ -331,6 +407,12 @@ fun ApkStudioApp(viewModel: ApkStudioViewModel) {
                                 ) {
                                     Icon(Icons.Outlined.Terminal, "Open Build Console")
                                 }
+                                IconButton(
+                                    onClick = { viewModel.navigateTo(AppTab.TOOLS, ToolsSubScreen.SETTINGS) },
+                                    modifier = Modifier.testTag("topbar_settings_button")
+                                ) {
+                                    Icon(Icons.Outlined.Settings, "Open Settings")
+                                }
                             },
                             colors = TopAppBarDefaults.topAppBarColors(
                                 containerColor = MaterialTheme.colorScheme.surface
@@ -340,13 +422,13 @@ fun ApkStudioApp(viewModel: ApkStudioViewModel) {
                     bottomBar = {
                         if (!useRail) {
                             NavigationBar {
-                                NAV_ITEMS.forEach { item ->
+                                BOTTOM_NAV_ITEMS.forEach { item ->
                                     val selected = currentTab == item.tab
                                     NavigationBarItem(
                                         selected = selected,
                                         onClick = { viewModel.navigateTo(item.tab) },
                                         icon = { Icon(if (selected) item.selectedIcon else item.unselectedIcon, item.tab.label) },
-                                        label = { Text(item.tab.label, maxLines = 1) },
+                                        label = { Text(item.tab.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                         modifier = Modifier.testTag("nav_${item.tab.name.lowercase()}")
                                     )
                                 }
@@ -361,7 +443,7 @@ fun ApkStudioApp(viewModel: ApkStudioViewModel) {
                     ) {
                         if (useRail) {
                             NavigationRail(modifier = Modifier.fillMaxHeight()) {
-                                NAV_ITEMS.forEach { item ->
+                                RAIL_AND_DRAWER_ITEMS.forEach { item ->
                                     val selected = currentTab == item.tab
                                     NavigationRailItem(
                                         selected = selected,
@@ -373,34 +455,76 @@ fun ApkStudioApp(viewModel: ApkStudioViewModel) {
                             }
                         }
                         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                            ActiveOperationStrip(progress = progress)
+                            ActiveOperationStrip(
+                                progress = progress,
+                                onCancel = viewModel::cancelActiveOperation
+                            )
                             Crossfade(targetState = currentTab, label = "tab_fade", modifier = Modifier.weight(1f)) { tab ->
                                 when (tab) {
                                     AppTab.DASHBOARD -> DashboardScreen(
                                         projects = projects,
+                                        installedApps = installedApps,
                                         buildHistory = buildHistory,
                                         activeProject = activeProject,
-                                        onNavigate = { t, s -> viewModel.navigateTo(t, s) },
+                                        onNavigate = { targetTab, subIdx ->
+                                            when (targetTab) {
+                                                AppTab.ACTIVITIES -> viewModel.navigateTo(targetTab, activitiesTab = subIdx)
+                                                AppTab.APPS -> viewModel.navigateTo(targetTab, appsTab = subIdx)
+                                                else -> viewModel.navigateTo(targetTab)
+                                            }
+                                        },
                                         onLaunchApkImport = {
                                             pickSingleApk.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream", "*/*"))
                                         },
-                                        onLaunchProjectZipImport = {
-                                            pickProjectZip.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                                        onLaunchUninstalledInspect = {
+                                            pickUninstalledApk.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream", "*/*"))
                                         },
+                                        onOpenZipExport = viewModel::openZipExportDialog,
                                         onCreateBlankProject = viewModel::createBlankProject,
                                         onOpenProject = { viewModel.openProject(it, switchToEditor = true) },
+                                        onInspectAppActivities = { app ->
+                                            viewModel.scanActivitiesForApp(app)
+                                            viewModel.navigateTo(AppTab.ACTIVITIES, activitiesTab = 0)
+                                        },
                                         onRenameProject = viewModel::renameProject,
                                         onDuplicateProject = viewModel::duplicateProject,
-                                        onDeleteProject = viewModel::deleteProject,
-                                        onExportProjectZip = viewModel::prepareExportProjectZip
+                                        onDeleteProject = viewModel::deleteProject
+                                    )
+                                    AppTab.ACTIVITIES -> ActivityExplorerScreen(
+                                        initialTab = activitiesInitialTab,
+                                        installedApps = installedApps,
+                                        isLoadingApps = loadingApps,
+                                        selectedApp = selectedAppForActivities,
+                                        scannedActivities = scannedActivities,
+                                        isLoadingActivities = loadingActivities,
+                                        favorites = favoriteActivities,
+                                        recentScans = recentScans,
+                                        projects = projects,
+                                        uninstalledReport = uninstalledReport,
+                                        onRefreshApps = { viewModel.refreshInstalledApps(forceRefresh = true) },
+                                        onSelectApp = { app -> viewModel.scanActivitiesForApp(app) },
+                                        onClearSelectedApp = viewModel::clearSelectedAppForActivities,
+                                        onToggleFavorite = viewModel::toggleFavoriteActivity,
+                                        onLaunchActivity = viewModel::launchActivity,
+                                        onCreateShortcut = viewModel::createActivityShortcut,
+                                        onExportAppApk = viewModel::prepareExportAppApkToFolder,
+                                        onDecompileApp = viewModel::decompileInstalledApp,
+                                        onPickUninstalledApk = {
+                                            pickUninstalledApk.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream", "*/*"))
+                                        },
+                                        onInspectProjectApk = viewModel::inspectProjectApkActivities,
+                                        onSaveUninstalledReport = viewModel::saveUninstalledReportToActiveProject,
+                                        onLocateInProject = viewModel::locateActivityInActiveProject,
+                                        onShowMessage = viewModel::showMessage
                                     )
                                     AppTab.APPS -> AppsImportScreen(
                                         installedApps = installedApps,
                                         isLoadingApps = loadingApps,
                                         isBusy = progress.active,
-                                        onRefreshApps = viewModel::refreshInstalledApps,
+                                        onRefreshApps = { viewModel.refreshInstalledApps(forceRefresh = true) },
                                         onLookupPackage = viewModel::lookupPackage,
                                         onDecompileApp = viewModel::decompileInstalledApp,
+                                        onExportAppApk = viewModel::prepareExportAppApkToFolder,
                                         onPickSingleApk = {
                                             pickSingleApk.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream", "*/*"))
                                         },
@@ -433,6 +557,7 @@ fun ApkStudioApp(viewModel: ApkStudioViewModel) {
                                         onSaveManifest = viewModel::saveManifestXml,
                                         onToggleWrap = { viewModel.updateSettings { it.copy(wordWrap = !it.wordWrap) } },
                                         onChangeFontSize = { sz -> viewModel.updateSettings { it.copy(editorFontSizeSp = sz) } },
+                                        onExportZip = { viewModel.openZipExportDialog(activeProject) },
                                         onShowMessage = viewModel::showMessage
                                     )
                                     AppTab.BUILD -> BuildScreen(
@@ -456,6 +581,8 @@ fun ApkStudioApp(viewModel: ApkStudioViewModel) {
                                         subScreen = toolsSub,
                                         logs = logs,
                                         settings = settings,
+                                        activeProjectName = activeProject?.name,
+                                        onExportProjectZip = { viewModel.openZipExportDialog(activeProject ?: projects.firstOrNull()) },
                                         onSelectSubScreen = viewModel::setToolsSubScreen,
                                         onClearLogs = viewModel.logManager::clear,
                                         onSaveLogsToFile = { viewModel.logManager.writeLogsToFile(it) },
@@ -468,6 +595,34 @@ fun ApkStudioApp(viewModel: ApkStudioViewModel) {
                     }
                 }
             }
+        }
+
+        zipExportDialogProject?.let { project ->
+            ZipExportOptionsDialog(
+                project = project,
+                onDismiss = viewModel::dismissZipExportDialog,
+                onConfirm = { mode, selected -> viewModel.requestZipExport(project, mode, selected) }
+            )
+        }
+
+        lastZipExportResult?.let { result ->
+            ZipExportResultDialog(
+                result = result,
+                onOpenZip = { viewModel.openExportedZip(result) },
+                onShareZip = { viewModel.shareExportedZip(result) },
+                onExportAnother = {
+                    viewModel.clearLastZipExportResult()
+                    viewModel.openZipExportDialog(activeProject ?: projects.firstOrNull())
+                },
+                onDismiss = viewModel::clearLastZipExportResult
+            )
+        }
+
+        lastApkExportResult?.let { result ->
+            ApkExportResultDialog(
+                result = result,
+                onDismiss = viewModel::clearLastApkExportResult
+            )
         }
     }
 }

@@ -179,6 +179,7 @@ fun NoticeBanner(
 @Composable
 fun ActiveOperationStrip(
     progress: OperationProgress,
+    onCancel: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     AnimatedVisibility(
@@ -210,11 +211,26 @@ fun ActiveOperationStrip(
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(Modifier.width(8.dp))
+                    if (progress.totalCount > 0) {
+                        Text(
+                            text = "${progress.processedCount}/${progress.totalCount}  ",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Text(
                         text = "${(progress.fraction * 100).toInt()}%",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary
                     )
+                    if (onCancel != null) {
+                        androidx.compose.material3.TextButton(
+                            onClick = onCancel,
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Text("Cancel", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
                 }
                 if (progress.indeterminate) {
                     LinearProgressIndicator(

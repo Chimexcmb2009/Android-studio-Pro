@@ -4,6 +4,7 @@ import android.graphics.drawable.Drawable
 
 enum class AppTab(val label: String) {
     DASHBOARD("Home"),
+    ACTIVITIES("Activities"),
     APPS("Apps"),
     EDITOR("Editor"),
     BUILD("Build"),
@@ -65,6 +66,8 @@ enum class LogCategory(val label: String) {
     SMALI("SMALI"),
     MANIFEST("MANIFEST"),
     RESOURCE("RES"),
+    ACTIVITY("ACTIVITY"),
+    EXPORT("EXPORT"),
     BUILD("BUILD"),
     ALIGN("ALIGN"),
     SIGN("SIGN"),
@@ -84,7 +87,9 @@ data class OperationProgress(
     val title: String = "",
     val stage: String = "",
     val fraction: Float = 0f,
-    val indeterminate: Boolean = false
+    val indeterminate: Boolean = false,
+    val processedCount: Int = 0,
+    val totalCount: Int = 0
 )
 
 data class InstalledAppInfo(
@@ -98,6 +103,9 @@ data class InstalledAppInfo(
     val sourceDir: String,
     val splitSourceDirs: List<String>,
     val isSystemApp: Boolean,
+    val activityCount: Int = 0,
+    val exportedActivityCount: Int = 0,
+    val nonExportedActivityCount: Int = 0,
     val icon: Drawable? = null
 )
 
@@ -221,7 +229,7 @@ data class ImageResourceInfo(
 )
 
 data class ManifestComponent(
-    val type: String, // activity, service, receiver, provider
+    val type: String,
     val name: String,
     val exported: String,
     val extra: String = ""
@@ -298,4 +306,124 @@ data class SdkComponentStatus(
     val versionOrInfo: String,
     val availableOnDevice: Boolean,
     val description: String
+)
+
+// ==================== NEW: ZIP EXPORT MODELS ====================
+
+enum class ZipExportMode(val label: String, val description: String) {
+    COMPLETE_NO_BUILD("Complete Project", "All source, Smali, resources, manifest & config (excludes temp build/)"),
+    COMPLETE_WITH_ORIGINAL_APK("Complete + Original APK", "Full workspace including original/original.apk & splits"),
+    JAVA_ONLY("Java Source Only", "Inspection Java pseudo-source under java/"),
+    SMALI_ONLY("Smali Source Only", "Disassembled Smali bytecode under smali/"),
+    RESOURCES_ONLY("Resources Only", "All decoded resources under resources/ and assets/"),
+    MANIFEST_AND_CONFIG("Manifest & Config", "AndroidManifest.xml, project.json & logs/"),
+    ORIGINAL_APK_ONLY("Original APK Separately", "Packages original/original.apk & splits inside ZIP"),
+    SELECTED_FILES("Selected Files", "Export only the files/folders you select")
+}
+
+data class ZipExportResult(
+    val outputUriString: String,
+    val fileName: String,
+    val fileCount: Int,
+    val totalBytes: Long,
+    val duplicateCount: Int,
+    val verified: Boolean,
+    val modeLabel: String,
+    val timestampMs: Long
+)
+
+// ==================== NEW: ACTIVITY EXPLORER MODELS ====================
+
+enum class ActivityFilterMode(val label: String) {
+    ALL("All"),
+    USER("User Apps"),
+    SYSTEM("System Apps"),
+    RECENT("Recent"),
+    HAS_EXPORTED("Exported"),
+    HAS_NON_EXPORTED("Non-Exported"),
+    FAVORITES("Favorites")
+}
+
+enum class ActivitySortMode(val label: String) {
+    APP_NAME("App Name"),
+    ALPHABETICAL("A–Z Class"),
+    PACKAGE_NAME("Package"),
+    ACTIVITY_COUNT("Activity Count"),
+    SYSTEM_FIRST("System First"),
+    USER_FIRST("User First")
+}
+
+data class IntentFilterInfo(
+    val actions: List<String> = emptyList(),
+    val categories: List<String> = emptyList(),
+    val dataSchemes: List<String> = emptyList(),
+    val mimeTypes: List<String> = emptyList()
+)
+
+data class DiscoveredActivityInfo(
+    val appName: String,
+    val packageName: String,
+    val versionName: String,
+    val className: String,
+    val label: String,
+    val isSystemApp: Boolean,
+    val isExported: Boolean,
+    val isEnabled: Boolean,
+    val isLaunchable: Boolean,
+    val isUninstalledApk: Boolean = false,
+    val permission: String = "",
+    val launchMode: String = "standard",
+    val parentActivity: String = "",
+    val configChanges: String = "",
+    val themeName: String = "",
+    val intentFilters: List<IntentFilterInfo> = emptyList(),
+    val sourceApkPath: String = "",
+    val projectDirPath: String = "",
+    val icon: Drawable? = null,
+    val manifestSnippet: String = "",
+    val componentType: String = "activity" // activity, activity-alias, service, receiver, provider
+) {
+    val componentShort: String
+        get() {
+            val shortCls = if (className.startsWith("$packageName.")) {
+                className.removePrefix(packageName)
+            } else className
+            return "$packageName/$shortCls"
+        }
+
+    val componentFull: String
+        get() = "$packageName/$className"
+
+    val uniqueKey: String
+        get() = "${if (isUninstalledApk) "uninst" else "inst"}:$packageName/$className"
+}
+
+data class UninstalledApkReport(
+    val sourceLabel: String,
+    val sourcePath: String,
+    val packageName: String,
+    val appName: String,
+    val versionName: String,
+    val versionCode: Long,
+    val minSdk: Int,
+    val targetSdk: Int,
+    val permissions: List<String>,
+    val requiredFeatures: List<String>,
+    val activities: List<DiscoveredActivityInfo>,
+    val services: List<DiscoveredActivityInfo>,
+    val receivers: List<DiscoveredActivityInfo>,
+    val providers: List<DiscoveredActivityInfo>,
+    val scannedAtMs: Long = System.currentTimeMillis()
+)
+
+data class ApkExportResult(
+    val appName: String,
+    val packageName: String,
+    val versionName: String,
+    val folderDisplayName: String,
+    val exportedFiles: List<String>,
+    val totalBytes: Long,
+    val isSplitApp: Boolean,
+    val success: Boolean,
+    val message: String
 )

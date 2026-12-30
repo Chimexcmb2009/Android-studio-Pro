@@ -32,6 +32,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.automirrored.outlined.WrapText
+import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.CompareArrows
@@ -121,6 +122,7 @@ fun EditorScreen(
     onSaveManifest: () -> Unit,
     onToggleWrap: () -> Unit,
     onChangeFontSize: (Int) -> Unit,
+    onExportZip: () -> Unit,
     onShowMessage: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -184,6 +186,7 @@ fun EditorScreen(
                 onSaveTab = onSaveTab,
                 onToggleWrap = onToggleWrap,
                 onChangeFontSize = onChangeFontSize,
+                onExportZip = onExportZip,
                 onShowMessage = onShowMessage
             )
             EditorSubMode.RESOURCES -> ResourceEditorScreen(
@@ -233,6 +236,7 @@ private fun CodeIdePanel(
     onSaveTab: () -> Unit,
     onToggleWrap: () -> Unit,
     onChangeFontSize: (Int) -> Unit,
+    onExportZip: () -> Unit,
     onShowMessage: (String) -> Unit
 ) {
     val ide = LocalIdeColors.current
@@ -314,6 +318,9 @@ private fun CodeIdePanel(
                         }
                         IconButton(onClick = { showBottomLogs = !showBottomLogs }, modifier = Modifier.testTag("editor_toggle_logs")) {
                             Icon(Icons.Outlined.Terminal, "Build logs", tint = if (showBottomLogs) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = onExportZip, modifier = Modifier.testTag("editor_export_zip_button")) {
+                            Icon(Icons.Outlined.Archive, "Export Project ZIP", tint = MaterialTheme.colorScheme.secondary)
                         }
                     }
                 }
@@ -434,7 +441,8 @@ private fun CodeIdePanel(
                     }
                     val vScroll = rememberScrollState()
                     val hScroll = rememberScrollState()
-                    val lines = remember(activeTab.content) { activeTab.content.lines() }
+                    val lineCount = remember(activeTab.content) { activeTab.content.count { it == '\n' } + 1 }
+                    val gutterText = remember(lineCount) { (1..lineCount).joinToString("\n") }
                     val highlightTransform = remember(activeTab.kind, ide, searchQuery) {
                         VisualTransformation { text ->
                             TransformedText(
@@ -452,25 +460,19 @@ private fun CodeIdePanel(
                             .verticalScroll(vScroll)
                     ) {
                         if (settings.showLineNumbers) {
-                            Column(
+                            Text(
+                                text = gutterText,
+                                style = TextStyle(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = settings.editorFontSizeSp.sp,
+                                    lineHeight = (settings.editorFontSizeSp + 6).sp,
+                                    color = if (highlightedLine > 0) ide.warning else ide.gutterText,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.End
+                                ),
                                 modifier = Modifier
                                     .background(ide.gutterBg)
-                                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                                horizontalAlignment = Alignment.End
-                            ) {
-                                lines.forEachIndexed { idx, _ ->
-                                    val lineNo = idx + 1
-                                    Text(
-                                        text = lineNo.toString(),
-                                        style = TextStyle(
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontSize = settings.editorFontSizeSp.sp,
-                                            lineHeight = (settings.editorFontSizeSp + 6).sp,
-                                            color = if (lineNo == highlightedLine) ide.warning else ide.gutterText
-                                        )
-                                    )
-                                }
-                            }
+                                    .padding(horizontal = 8.dp, vertical = 10.dp)
+                            )
                             Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
                         }
                         BasicTextField(
@@ -502,7 +504,7 @@ private fun CodeIdePanel(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${activeTab.kind.name} • ${lines.size} lines • ${activeTab.content.length} chars",
+                                text = "${activeTab.kind.name} • $lineCount lines • ${activeTab.content.length} chars",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

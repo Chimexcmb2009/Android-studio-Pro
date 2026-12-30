@@ -140,6 +140,7 @@ dependencies {
   implementation(libs.android.apksig)
   implementation(libs.bouncycastle.bcpkix)
   implementation(libs.bouncycastle.bcprov)
+  implementation(libs.androidx.documentfile)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)

@@ -33,8 +33,8 @@ object SyntaxHighlighter {
         searchQuery: String = ""
     ): AnnotatedString = buildAnnotatedString {
         append(text)
-        // Skip expensive full-doc regex spans on gigantic files
-        if (text.length > 60_000) return@buildAnnotatedString
+        // Skip expensive full-doc regex spans on large files to maintain 60fps editor responsiveness
+        if (text.length > 25_000) return@buildAnnotatedString
 
         fun apply(regex: Regex, style: SpanStyle) {
             regex.findAll(text).forEach { m ->

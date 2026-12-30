@@ -140,6 +140,25 @@ data class BuildHistoryEntity(
     )
 }
 
+@Entity(tableName = "favorite_activities")
+data class FavoriteActivityEntity(
+    @PrimaryKey val componentFull: String,
+    val appName: String,
+    val packageName: String,
+    val className: String,
+    val label: String,
+    val addedAtMs: Long
+)
+
+@Entity(tableName = "recent_scanned_packages")
+data class RecentScanEntity(
+    @PrimaryKey val packageName: String,
+    val appName: String,
+    val activityCount: Int,
+    val exportedCount: Int,
+    val scannedAtMs: Long
+)
+
 @Dao
 interface ProjectDao {
     @Query("SELECT * FROM projects ORDER BY updatedAt DESC")
@@ -170,14 +189,38 @@ interface BuildHistoryDao {
     suspend fun clearAll()
 }
 
+@Dao
+interface ActivityMetaDao {
+    @Query("SELECT * FROM favorite_activities ORDER BY addedAtMs DESC")
+    fun observeFavorites(): Flow<List<FavoriteActivityEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun addFavorite(entity: FavoriteActivityEntity)
+
+    @Query("DELETE FROM favorite_activities WHERE componentFull = :componentFull")
+    suspend fun removeFavorite(componentFull: String)
+
+    @Query("SELECT * FROM recent_scanned_packages ORDER BY scannedAtMs DESC LIMIT 30")
+    fun observeRecentScans(): Flow<List<RecentScanEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun recordScan(entity: RecentScanEntity)
+}
+
 @Database(
-    entities = [ProjectEntity::class, BuildHistoryEntity::class],
-    version = 1,
+    entities = [
+        ProjectEntity::class,
+        BuildHistoryEntity::class,
+        FavoriteActivityEntity::class,
+        RecentScanEntity::class
+    ],
+    version = 2,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun projectDao(): ProjectDao
     abstract fun buildHistoryDao(): BuildHistoryDao
+    abstract fun activityMetaDao(): ActivityMetaDao
 
     companion object {
         @Volatile

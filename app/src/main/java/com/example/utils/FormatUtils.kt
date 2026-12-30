@@ -5,7 +5,13 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.Drawable
 import android.os.Build
+import android.util.LruCache
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import com.example.models.EditorFileKind
 import com.example.models.InstalledAppInfo
 import java.io.File
@@ -19,6 +25,28 @@ object FormatUtils {
     private val dateTimeFormat = SimpleDateFormat("MMM d, yyyy HH:mm", Locale.US)
     private val timeOnlyFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
     private val fileStampFormat = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
+
+    // In-memory LRU cache to eliminate expensive repeated Drawable->Bitmap allocations during scrolling
+    private val iconCache = object : LruCache<String, ImageBitmap>(120) {}
+
+    @Volatile
+    private var cachedApps: List<InstalledAppInfo>? = null
+
+    fun getCachedIcon(key: String, drawable: Drawable?, sizePx: Int = 96): ImageBitmap? {
+        if (drawable == null) return null
+        iconCache.get(key)?.let { return it }
+        val bmp = runCatching {
+            val w = drawable.intrinsicWidth.coerceIn(48, sizePx)
+            val h = drawable.intrinsicHeight.coerceIn(48, sizePx)
+            val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(out)
+            drawable.setBounds(0, 0, canvas.width, canvas.height)
+            drawable.draw(canvas)
+            out.asImageBitmap()
+        }.getOrNull() ?: return null
+        iconCache.put(key, bmp)
+        return bmp
+    }
 
     fun formatBytes(bytes: Long): String {
         if (bytes <= 0L) return "0 B"
@@ -73,12 +101,7 @@ object FormatUtils {
 
     fun safeChildFile(parent: File, childRelativePath: String): File? {
         val normalized = childRelativePath.replace('\\', '/').trimStart('/')
-        if (normalized.isEmpty() || normalized.contains("..") && File(parent, normalized).canonicalPath.let {
-                !it.startsWith(parent.canonicalPath + File.separator) && it != parent.canonicalPath
-            }
-        ) {
-            return null
-        }
+        if (normalized.isEmpty()) return null
         val target = File(parent, normalized)
         val parentCanonical = parent.canonicalPath
         val targetCanonical = target.canonicalPath
@@ -89,29 +112,47 @@ object FormatUtils {
         }
     }
 
-    fun loadVisibleInstalledApps(context: Context): List<InstalledAppInfo> {
-        val pm = context.packageManager
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0L))
-        } else {
-            @Suppress("DEPRECATION")
-            pm.queryIntentActivities(intent, 0)
+    fun loadVisibleInstalledApps(context: Context, forceRefresh: Boolean = false): List<InstalledAppInfo> {
+        if (!forceRefresh) {
+            cachedApps?.let { return it }
         }
-
-        val seenPackages = mutableSetOf<String>()
+        val pm = context.packageManager
+        val seenPackages = HashSet<String>()
         val results = mutableListOf<InstalledAppInfo>()
 
-        // Always include our own app for instant self-inspection testing
-        seenPackages.add(context.packageName)
-        lookupPackageInfo(context, context.packageName)?.let { results.add(it) }
-
-        for (ri in resolved) {
-            val pkg = ri.activityInfo?.packageName ?: continue
-            if (!seenPackages.add(pkg)) continue
-            lookupPackageInfo(context, pkg)?.let { results.add(it) }
+        // Always include our own app for instant self-inspection
+        if (seenPackages.add(context.packageName)) {
+            lookupPackageInfo(context, context.packageName)?.let { results.add(it) }
         }
-        return results.sortedWith(compareBy({ it.isSystemApp }, { it.appName.lowercase(Locale.US) }))
+
+        val intents = listOf(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
+            Intent(Intent.ACTION_MAIN),
+            Intent(android.provider.Settings.ACTION_SETTINGS),
+            Intent(Intent.ACTION_VIEW),
+            Intent(Intent.ACTION_SEND)
+        )
+
+        for (intent in intents) {
+            val resolved = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0L))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.queryIntentActivities(intent, 0)
+                }
+            }.getOrDefault(emptyList())
+
+            for (ri in resolved) {
+                val pkg = ri.activityInfo?.packageName ?: continue
+                if (!seenPackages.add(pkg)) continue
+                lookupPackageInfo(context, pkg)?.let { results.add(it) }
+            }
+        }
+
+        val sorted = results.sortedWith(compareBy({ it.isSystemApp }, { it.appName.lowercase(Locale.US) }))
+        cachedApps = sorted
+        return sorted
     }
 
     fun lookupPackageInfo(context: Context, packageName: String): InstalledAppInfo? {
