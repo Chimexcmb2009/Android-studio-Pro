@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">APK Studio Pro</string>
+    <string name="tagline">Mobile Android Reverse-Engineering IDE</string>
+    <string name="nav_dashboard">Home</string>
+    <string name="nav_apps">Apps</string>
+    <string name="nav_editor">Editor</string>
+    <string name="nav_build">Build</string>
+    <string name="nav_tools">Tools</string>
+    <string name="content_desc_app_icon">Application icon</string>
+    <string name="content_desc_hero_banner">APK Studio Pro workspace banner</string>
+    <string name="content_desc_menu">Open navigation drawer</string>
+    <string name="content_desc_back">Navigate back</string>
+    <string name="signature_notice">Modified APKs cannot retain the original developer signature and must be signed with your own key. A rebuilt APK generally cannot update the original installed app unless signed with the same key.</string>
+    <string name="java_source_notice">JADX-style Java source is generated for inspection only. Smali and original resources remain the authoritative rebuildable representation.</string>
+    <string name="sdk_limitation_notice">Changing compileSdk, targetSdk, or minSdk metadata does not convert an app to a different Android OS version or CPU architecture.</string>
+    <string name="responsible_use_notice">Only inspect and modify applications you own or are authorized to analyze. Never bypass DRM, licensing, or security controls.</string>
+</resources>

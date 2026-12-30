@@ -1,0 +1,6 @@
+{
+  "name": "APK Studio Pro",
+  "description": "Android APK inspector, DEX/Smali/AXML decompiler, source editor, resource editor, rebuilder, aligner, and v1/v2/v3 cryptographic signer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
